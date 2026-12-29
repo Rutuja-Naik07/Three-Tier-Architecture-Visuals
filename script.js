@@ -1,157 +1,143 @@
-// 3-Tier Architecture on AWS — interactive visual
-// The packet moves along the wires, the active tier lights up, and the
-// 3 panels below (What is happening / Why it matters / Remember this)
-// change in sync with every step.
-const steps = [
-  {
-    title: "User opens website", tier: null, accent: "#f5b942",
-    path: [[80, 280]],
-    now: ["Request starts", "The user types the website address. The browser sends one request towards AWS."],
-    why: ["One door in", "Users never talk to servers directly. Every request enters through one controlled door — the load balancer."],
-    remember: ["Say it simply", "\"The user only sees the website. All 3 tiers work behind it.\""]
-  },
-  {
-    title: "ALB receives request", tier: "web", accent: "#2fbf71",
-    path: [[140, 280], [215, 280], [215, 160], [350, 160]],
-    now: ["ALB checks health", "Application Load Balancer receives the traffic and sends it only to healthy Web servers."],
-    why: ["No single point of failure", "If one Web server or one Availability Zone goes down, ALB sends users to the other one."],
-    remember: ["ALB = traffic police", "It spreads load, checks health, and is the only public entry point."]
-  },
-  {
-    title: "Web Tier — frontend", tier: "web", accent: "#2fbf71",
-    path: [[440, 160], [590, 160]],
-    now: ["Web EC2 serves the page", "Nginx on Web EC2 shows the frontend — HTML, CSS and JavaScript the user sees."],
-    why: ["Only public tier", "Web tier sits in a public subnet because users must reach it. It holds no database and no secrets."],
-    remember: ["Web = face of the app", "Scale this tier alone when many users visit at the same time."]
-  },
-  {
-    title: "App Tier — backend API", tier: "app", accent: "#8b7cf6",
-    path: [[590, 190], [590, 310]],
-    now: ["App EC2 runs the logic", "The backend API checks login, prices, orders — the real business rules run here."],
-    why: ["Private and protected", "App tier is in a private subnet. Internet users cannot reach it directly, only the Web tier can."],
-    remember: ["App = brain of the app", "\"Web shows, App thinks.\" That one line explains two tiers."]
-  },
-  {
-    title: "Database Tier — RDS", tier: "db", accent: "#f5b942",
-    path: [[590, 340], [590, 460], [610, 460]],
-    now: ["RDS returns the data", "Only the App tier asks RDS for data. RDS stores users, orders and everything permanent."],
-    why: ["Data stays safest", "Database is never public. Multi-AZ keeps a standby copy ready if the main database fails."],
-    remember: ["DB = memory of the app", "Only App → Database is allowed. Web → Database is blocked."]
-  },
-  {
-    title: "Response goes back", tier: "web", accent: "#2fbf71",
-    path: [[610, 460], [590, 460], [590, 310], [590, 160], [350, 160], [215, 160], [215, 280], [80, 280]],
-    now: ["Answer returns the same way", "Data flows back: RDS → App → Web → ALB → User. The page loads with real data."],
-    why: ["Same safe road back", "The response uses the same tier-to-tier path. No shortcut opens the private tiers to the internet."],
-    remember: ["Full journey", "User → ALB → Web → App → RDS, and back. That is the whole 3-tier story."]
-  },
-  {
-    title: "Security Groups — full picture", tier: null, accent: "#f5b942",
-    path: [[140, 280], [215, 280], [215, 460], [350, 460]],
-    now: ["Each tier guards the next", "Security Groups allow traffic only from the tier above: ALB → Web → App → RDS."],
-    why: ["Attack stops at the wall", "Even if the Web server is attacked, the attacker still cannot jump straight to the database."],
-    remember: ["Interview line", "\"3 tiers = separation, security and independent scaling — Web public, App and DB private.\""]
-  }
+const STEPS = [
+  { label:"🧑‍💻 You", caption:"Station 1 · You send the request", accent:"#22d3ee", at:0.015, node:1, guards:[],
+    now:"You open the website on your phone. Your browser packs one small parcel — an HTTPS request — and puts it on the train at your station, outside the AWS city.",
+    why:"Every journey starts with one request. Nothing inside AWS wakes up until this parcel arrives, so the whole architecture exists to answer this one moment fast and safely.",
+    remember:"User = outside the VPC. The internet can knock on the city gate, but it can never walk straight into the towers." },
+  { label:"⚖️ ALB Gate", caption:"Station 2 · The ALB gate checks and directs the train", accent:"#38bdf8", at:0.24, node:2, guards:[2],
+    now:"The train reaches the city gate — the Application Load Balancer. The green signal checks: which Web Tower is healthy and free? Then it sends the train only to that one.",
+    why:"If one web server is busy or down, the ALB quietly chooses another. Users never see the broken tower — that is high availability in simple words.",
+    remember:"ALB lives in public subnets and listens on HTTPS 443. It is the only front door of the whole application." },
+  { label:"🌐 Web Tower", caption:"Station 3 · Web Tower serves the page face", accent:"#34d399", at:0.44, node:3, guards:[2,3],
+    now:"Inside the Web Tower (EC2 with Nginx/Apache), the train is unpacked. Static files — HTML, CSS, images — are served from here, and anything needing logic is passed deeper into the city.",
+    why:"The Web tier is the face of the app. Keeping it separate means you can add more Web Towers when traffic grows, without touching logic or data.",
+    remember:"Web tier = public subnet, presentation only. Its Security Group accepts traffic only from the ALB — never directly from the internet." },
+  { label:"🧠 App Tower", caption:"Station 4 · App Tower does the thinking", accent:"#a78bfa", at:0.68, node:4, guards:[2,3,4],
+    now:"The train crosses into the private streets and stops at the App Tower. Here the real thinking happens — login checks, calculations, business rules, API calls. The gears start turning.",
+    why:"Logic is the brain of the application. Hiding it in a private subnet means attackers on the internet cannot even see it, let alone reach it.",
+    remember:"App tier = private subnet, no public IP. Its Security Group accepts traffic only from the Web tier. Outbound updates go via NAT Gateway." },
+  { label:"🗄️ Data Vault", caption:"Station 5 · Data Vault opens the treasure", accent:"#fbbf24", at:0.955, node:5, guards:[2,3,4,5],
+    now:"Finally, the App Tower asks the Data Vault (Amazon RDS) for the treasure — user records, orders, products. The vault checks the App Tower's identity, then hands over only the data asked for.",
+    why:"Data is the most valuable thing in the city. RDS gives automated backups, patching and Multi-AZ failover, so the treasure survives even if one vault room fails.",
+    remember:"Database = private subnet, always. Its Security Group allows port 3306/5432 only from the App tier — the strictest guard in the city." },
+  { label:"↩️ Return trip", caption:"Station 6 · The answer rides back to you", accent:"#fb7185", at:0.015, node:1, guards:[2,3],
+    now:"Parcels loaded with the answer, the train rides the whole track in reverse: Vault → App Tower → Web Tower → ALB gate → your phone. The page appears. The full round trip took milliseconds.",
+    why:"Users only feel the total round-trip time. Each tier doing one job well is what makes that trip fast — and easy to scale when thousands of trains arrive together.",
+    remember:"Request path and response path are the same road, opposite directions. If the page is slow, check each station one by one." },
+  { label:"🛡️ The guards", caption:"Station 7 · Security Groups guard every door", accent:"#fda4af", at:0.24, node:2, guards:[2,3,4,5],
+    now:"Look at the shield guards at every door. Each one is a Security Group with a single rule: 'I only accept the train from the station before me.' Internet → ALB → Web → App → Data. No shortcuts, no skipping stations.",
+    why:"Even if one tower is attacked, the attacker still cannot jump directly to the database. This chain of guards is called defence in depth — and interviewers love hearing it.",
+    remember:"Say it like this in interviews: 'Each tier's Security Group references the previous tier's Security Group, so traffic can only flow tier by tier.'" },
 ];
 
-let i = 0, timer = null, anim = null;
-const ol = document.getElementById('steps');
-const counter = document.getElementById('counter');
-const bar = document.getElementById('bar');
-const pkt = document.getElementById('packet');
-const halo = document.getElementById('halo');
-const panels = document.querySelectorAll('.panel');
+const $ = s => document.querySelector(s);
+const train = $("#train"), track = $("#trackBase"), glow = $("#trackGlow");
+const LEN = track.getTotalLength();
+glow.style.strokeDasharray = LEN;
 
-steps.forEach((s, n) => {
-  const li = document.createElement('li');
-  li.textContent = (n + 1) + '. ' + s.title;
-  li.onclick = () => { stop(); show(n); };
-  ol.appendChild(li);
-});
-document.querySelectorAll('.node').forEach(el => {
-  const go = () => { stop(); show(+el.dataset.step); };
-  el.addEventListener('click', go);
-  el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+let current = 0, playing = false, timer = null, anim = null, pos = STEPS[0].at;
+
+/* build tower windows */
+document.querySelectorAll("[data-windows]").forEach(g => {
+  const web = g.dataset.windows === "web";
+  const x0 = web ? 504 : 740, y0 = web ? 300 : 288;
+  let html = "";
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 3; c++)
+    html += `<rect x="${x0 + c*32}" y="${y0 + r*36}" width="20" height="24" rx="4"/>`;
+  g.innerHTML = html;
 });
 
-// Move the packet smoothly along the wire waypoints for this step
-function movePacket(path) {
+/* step pills */
+const stepsEl = $("#steps");
+STEPS.forEach((s, i) => {
+  const li = document.createElement("li");
+  li.innerHTML = `<button type="button">${s.label}</button>`;
+  li.querySelector("button").addEventListener("click", () => go(i));
+  stepsEl.appendChild(li);
+});
+
+function placeTrain(frac) {
+  const p = track.getPointAtLength(frac * LEN);
+  const p2 = track.getPointAtLength(Math.min(1, frac + 0.004) * LEN);
+  const angle = Math.atan2(p2.y - p.y, p2.x - p.x) * 180 / Math.PI;
+  const flip = Math.cos(angle * Math.PI / 180) < 0;
+  train.setAttribute("transform",
+    `translate(${p.x} ${p.y - 14}) rotate(${flip ? angle + 180 : angle}) scale(${flip ? -1 : 1} 1)`);
+  glow.style.strokeDashoffset = LEN * (1 - frac);
+}
+
+function rideTo(target, done) {
   cancelAnimationFrame(anim);
-  const pts = [[+pkt.getAttribute('cx'), +pkt.getAttribute('cy')], ...path];
-  const segs = [];
-  let total = 0;
-  for (let k = 1; k < pts.length; k++) {
-    const d = Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
-    segs.push(d); total += d;
-  }
-  if (!total) return;
-  const dur = Math.min(1500, Math.max(450, total * 1.6));
-  const t0 = performance.now();
+  const from = pos, start = performance.now();
+  const dist = Math.abs(target - from);
+  const dur = Math.max(650, dist * 2600);
+  document.body.classList.add("riding");
   const frame = now => {
-    let dist = Math.min(1, (now - t0) / dur) * total;
-    for (let k = 0; k < segs.length; k++) {
-      if (dist <= segs[k] || k === segs.length - 1) {
-        const f = segs[k] ? dist / segs[k] : 1;
-        const x = pts[k][0] + (pts[k + 1][0] - pts[k][0]) * f;
-        const y = pts[k][1] + (pts[k + 1][1] - pts[k][1]) * f;
-        pkt.setAttribute('cx', x); pkt.setAttribute('cy', y);
-        halo.setAttribute('cx', x); halo.setAttribute('cy', y);
-        break;
-      }
-      dist -= segs[k];
-    }
-    if ((now - t0) < dur) anim = requestAnimationFrame(frame);
+    const t = Math.min(1, (now - start) / dur);
+    const e = t < .5 ? 2*t*t : 1 - Math.pow(-2*t + 2, 2) / 2;
+    pos = from + (target - from) * e;
+    placeTrain(pos);
+    if (t < 1) anim = requestAnimationFrame(frame);
+    else { document.body.classList.remove("riding"); done && done(); }
   };
   anim = requestAnimationFrame(frame);
 }
 
-function setPanel(id, pair) {
-  const title = document.getElementById(id + '-title');
-  const text = document.getElementById(id + '-text');
-  title.textContent = pair[0];
-  text.textContent = pair[1];
-  [title, text].forEach(el => { el.classList.remove('swap'); void el.offsetWidth; el.classList.add('swap'); });
-}
-
-function show(n) {
-  i = Math.max(0, Math.min(steps.length - 1, n));
-  const s = steps[i];
-  document.querySelectorAll('.steps li').forEach((e, k) => {
-    e.classList.toggle('active', k === i);
-    e.classList.toggle('done', k < i);
+function render(i, ride = true) {
+  current = (i + STEPS.length) % STEPS.length;
+  const s = STEPS[current];
+  document.documentElement.style.setProperty("--accent", s.accent);
+  $("#counter").textContent = `Station ${current + 1} of ${STEPS.length}`;
+  $("#bar").style.width = ((current + 1) / STEPS.length * 100) + "%";
+  $("#caption").textContent = s.caption;
+  [...stepsEl.children].forEach((li, j) => {
+    li.className = j === current ? "active" : (j < current ? "done" : "");
   });
-  document.querySelectorAll('.node').forEach(e => e.classList.toggle('active', +e.dataset.step === i));
-  document.querySelectorAll('.tier').forEach(e =>
-    e.classList.toggle('active', s.tier === e.dataset.tier || i === steps.length - 1));
-  document.querySelectorAll('.wire').forEach(e => e.classList.toggle('active', +e.dataset.wire === i));
-  counter.textContent = 'Step ' + (i + 1) + ' of ' + steps.length + ' — ' + s.title;
-  bar.style.width = ((i + 1) / steps.length * 100) + '%';
-  // 3 panels below explain in sync with the movement
-  panels.forEach(p => { p.style.setProperty('--accent', s.accent); p.classList.remove('sync'); void p.offsetWidth; p.classList.add('sync'); });
-  setPanel('now', s.now);
-  setPanel('why', s.why);
-  setPanel('remember', s.remember);
-  movePacket(s.path);
+  document.querySelectorAll(".node").forEach(n => {
+    const on = +n.dataset.step === s.node;
+    n.classList.toggle("active", on);
+    n.classList.toggle("dim", !on);
+  });
+  document.querySelectorAll(".guard").forEach(g =>
+    g.classList.toggle("on", s.guards.includes(+g.dataset.guard)));
+  [["#panel1", "#panel1Text", s.now],
+   ["#panel2", "#panel2Text", s.why],
+   ["#panel3", "#panel3Text", s.remember]].forEach(([panel, text, value], k) => {
+    const el = $(panel);
+    el.classList.remove("swap"); void el.offsetWidth;
+    setTimeout(() => { $(text).textContent = value; el.classList.add("swap"); }, k * 130);
+  });
+  history.replaceState(null, "", "#step-" + (current + 1));
+  if (ride) rideTo(s.at); else { pos = s.at; placeTrain(pos); }
 }
-
-const playBtn = document.getElementById('play');
+function go(i) { stop(); render(i); }
 function stop() {
-  if (timer) { clearInterval(timer); timer = null; playBtn.textContent = '▶ Play journey'; }
+  playing = false; clearTimeout(timer);
+  $("#play").textContent = "▶ Ride the full journey";
 }
-playBtn.onclick = () => {
-  if (timer) { stop(); return; }
-  show(0);
-  playBtn.textContent = '⏸ Pause';
-  timer = setInterval(() => {
-    if (i >= steps.length - 1) stop();
-    else show(i + 1);
-  }, 2800);
-};
-document.getElementById('next').onclick = () => { stop(); show(i + 1); };
-document.getElementById('prev').onclick = () => { stop(); show(i - 1); };
-document.addEventListener('keydown', e => {
-  if (e.key === 'ArrowRight') { stop(); show(i + 1); }
-  if (e.key === 'ArrowLeft') { stop(); show(i - 1); }
+$("#next").addEventListener("click", () => go(current + 1));
+$("#prev").addEventListener("click", () => go(current - 1));
+$("#play").addEventListener("click", () => {
+  if (playing) return stop();
+  playing = true;
+  $("#play").textContent = "⏸ Pause the train";
+  const advance = () => {
+    if (!playing) return;
+    if (current === STEPS.length - 1) return stop();
+    render(current + 1);
+    timer = setTimeout(advance, 4200);
+  };
+  if (current === STEPS.length - 1) render(0);
+  timer = setTimeout(advance, 4200);
 });
-const startStep = parseInt((location.hash.match(/step-(\d+)/) || [])[1], 10);
-show(Number.isNaN(startStep) ? 0 : startStep - 1);
+document.querySelectorAll(".node").forEach(n => {
+  const jump = () => go(+n.dataset.step - 1);
+  n.addEventListener("click", jump);
+  n.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); jump(); } });
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "ArrowRight") go(current + 1);
+  if (e.key === "ArrowLeft") go(current - 1);
+});
+
+const start = Math.min(STEPS.length, Math.max(1, parseInt((location.hash.match(/step-(\d+)/) || [])[1]) || 1));
+render(start - 1, false);
